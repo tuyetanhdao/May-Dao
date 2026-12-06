@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <!-- PHẦN 1: HEAD – thông tin trang (tiêu đề, bộ ký tự, hiển thị trên điện thoại) -->
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>English Hub – Lớp học tiếng Anh nội bộ</title>
+
+  <!-- PHẦN 2: CSS – quy định màu sắc, bố cục, kiểu chữ -->
+  <style>
+    :root {
+      --primary: #2b59c3;
+      --primary-dark: #1e3f8f;
+      --accent: #ffb703;
+      --bg: #f5f7fb;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --card: #ffffff;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: "Segoe UI", Roboto, Arial, sans-serif; color: var(--text); background: var(--bg); line-height: 1.6; }
+    a { color: inherit; text-decoration: none; }
+    .container { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+
+    /* Thanh menu */
+    header { background: var(--card); box-shadow: 0 1px 6px rgba(0,0,0,.06); position: sticky; top: 0; z-index: 10; }
+    nav { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+    .logo { font-weight: 800; font-size: 1.3rem; color: var(--primary); }
+    .logo span { color: var(--accent); }
+    .menu { display: flex; gap: 24px; list-style: none; }
+    .menu a { color: var(--muted); font-weight: 500; }
+    .menu a:hover { color: var(--primary); }
+    .btn { display: inline-block; padding: 10px 20px; border-radius: 999px; font-weight: 600; border: none; cursor: pointer; font-size: .95rem; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-light { background: #fff; color: var(--primary); }
+
+    /* Banner lớn */
+    .hero { background: linear-gradient(135deg, var(--primary), #4f8cff); color: #fff; padding: 80px 0; }
+    .hero-inner { display: grid; grid-template-columns: 1.2fr 1fr; gap: 40px; align-items: center; }
+    .hero h1 { font-size: 2.6rem; line-height: 1.2; margin-bottom: 16px; }
+    .hero p { opacity: .9; margin-bottom: 28px; font-size: 1.1rem; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .stat { background: rgba(255,255,255,.15); border-radius: var(--radius); padding: 18px; text-align: center; }
+    .stat b { display: block; font-size: 1.8rem; }
+
+    section { padding: 64px 0; }
+    .section-title { text-align: center; margin-bottom: 40px; }
+    .section-title h2 { font-size: 2rem; }
+    .section-title p { color: var(--muted); }
+
+    /* Thẻ tính năng */
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 20px; }
+    .card { background: var(--card); border-radius: var(--radius); padding: 24px; box-shadow: 0 2px 10px rgba(0,0,0,.05); }
+    .card .icon { font-size: 2rem; margin-bottom: 10px; }
+    .card h3 { margin-bottom: 6px; }
+    .card p { color: var(--muted); font-size: .95rem; }
+
+    /* Bảng lớp học */
+    .filters { display: flex; gap: 10px; justify-content: center; margin-bottom: 24px; flex-wrap: wrap; }
+    .filter { background: #fff; border: 1px solid #dbe2f0; padding: 8px 16px; border-radius: 999px; cursor: pointer; }
+    .filter.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: var(--radius); overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.05); }
+    th, td { padding: 14px 16px; text-align: left; border-bottom: 1px solid #eef1f6; }
+    th { background: #eef3ff; color: var(--primary-dark); font-size: .9rem; }
+    .badge { padding: 3px 10px; border-radius: 999px; font-size: .8rem; font-weight: 600; }
+    .lv-basic { background: #e0f7ec; color: #0f7b4b; }
+    .lv-mid { background: #fff4d6; color: #a06a00; }
+    .lv-adv { background: #fde2e2; color: #b42318; }
+
+    /* Flashcard */
+    .flash-wrap { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+    .flashcard { width: 320px; height: 190px; perspective: 1000px; cursor: pointer; }
+    .flash-inner { position: relative; width: 100%; height: 100%; transition: transform .5s; transform-style: preserve-3d; }
+    .flashcard.flipped .flash-inner { transform: rotateY(180deg); }
+    .face { position: absolute; inset: 0; backface-visibility: hidden; border-radius: var(--radius); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center; box-shadow: 0 6px 20px rgba(0,0,0,.08); }
+    .front { background: #fff; font-size: 1.8rem; font-weight: 700; color: var(--primary); }
+    .front small { font-size: .85rem; color: var(--muted); font-weight: 400; }
+    .back { background: var(--primary); color: #fff; transform: rotateY(180deg); }
+    .back i { opacity: .85; font-size: .9rem; margin-top: 8px; }
+
+    /* Form đăng ký */
+    form { max-width: 520px; margin: 0 auto; background: #fff; padding: 28px; border-radius: var(--radius); box-shadow: 0 2px 10px rgba(0,0,0,.05); display: grid; gap: 14px; }
+    label { font-weight: 600; font-size: .9rem; }
+    input, select { width: 100%; padding: 11px 12px; border: 1px solid #d5dbe7; border-radius: 10px; font-size: 1rem; margin-top: 4px; }
+    .msg { display: none; background: #e0f7ec; color: #0f7b4b; padding: 12px; border-radius: 10px; }
+
+    footer { background: #111827; color: #9ca3af; text-align: center; padding: 24px 0; font-size: .9rem; }
+
+    /* Màn hình điện thoại */
+    @media (max-width: 760px) {
+      .hero-inner { grid-template-columns: 1fr; }
+      .hero h1 { font-size: 2rem; }
+      .menu { display: none; }
+      th:nth-child(4), td:nth-child(4) { display: none; }
+    }
+  </style>
+</head>
+
+<body>
+  <!-- PHẦN 3: HTML – nội dung trang -->
+
+  <header>
+    <nav class="container">
+      <div class="logo">English<span>Hub</span></div>
+      <ul class="menu">
+        <li><a href="#features">Tính năng</a></li>
+        <li><a href="#classes">Lớp học</a></li>
+        <li><a href="#vocab">Từ vựng</a></li>
+        <li><a href="#register">Đăng ký</a></li>
+      </ul>
+      <a href="#register" class="btn btn-primary">Đăng nhập</a>
+    </nav>
+  </header>
+
+  <div class="hero">
+    <div class="container hero-inner">
+      <div>
+        <h1>Học tiếng Anh ngay tại công ty</h1>
+        <p>Quản lý lớp học, theo dõi tiến độ và luyện từ vựng mỗi ngày, tất cả ở một nơi.</p>
+        <a href="#classes" class="btn btn-light">Xem lớp đang mở</a>
+      </div>
+      <div class="stats">
+        <div class="stat"><b>12</b>Lớp học</div>
+        <div class="stat"><b>180</b>Học viên</div>
+        <div class="stat"><b>8</b>Giáo viên</div>
+      </div>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="container">
+      <div class="section-title">
+        <h2>Tính năng nổi bật</h2>
+        <p>Mọi thứ cần thiết cho chương trình đào tạo tiếng Anh nội bộ</p>
+      </div>
+      <div class="grid">
+        <div class="card"><div class="icon">📅</div><h3>Lịch học</h3><p>Xếp lịch, nhắc lịch và điểm danh tự động.</p></div>
+        <div class="card"><div class="icon">📚</div><h3>Bài học</h3><p>Video, tài liệu, audio theo từng trình độ.</p></div>
+        <div class="card"><div class="icon">📝</div><h3>Kiểm tra</h3><p>Trắc nghiệm, chấm điểm ngay lập tức.</p></div>
+        <div class="card"><div class="icon">📊</div><h3>Báo cáo</h3><p>Theo dõi tiến độ theo nhân viên, phòng ban.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="classes" style="background:#fff">
+    <div class="container">
+      <div class="section-title">
+        <h2>Lớp đang mở</h2>
+        <p>Bấm vào bộ lọc để xem lớp theo trình độ</p>
+      </div>
+      <div class="filters">
+        <button class="filter active" data-level="all">Tất cả</button>
+        <button class="filter" data-level="basic">Cơ bản</button>
+        <button class="filter" data-level="mid">Trung cấp</button>
+        <button class="filter" data-level="adv">Nâng cao</button>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Tên lớp</th><th>Trình độ</th><th>Lịch học</th><th>Giáo viên</th><th>Sĩ số</th></tr>
+        </thead>
+        <tbody id="class-list"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="vocab">
+    <div class="container">
+      <div class="section-title">
+        <h2>Từ vựng hôm nay</h2>
+        <p>Bấm vào thẻ để xem nghĩa</p>
+      </div>
+      <div class="flash-wrap">
+        <div class="flashcard" id="flashcard">
+          <div class="flash-inner">
+            <div class="face front"><span id="word"></span><small id="ipa"></small></div>
+            <div class="face back"><b id="meaning"></b><i id="example"></i></div>
+          </div>
+        </div>
+        <button class="btn btn-primary" id="next-word">Từ tiếp theo →</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="register" style="background:#fff">
+    <div class="container">
+      <div class="section-title">
+        <h2>Đăng ký khóa học</h2>
+        <p>Điền thông tin, bộ phận đào tạo sẽ liên hệ bạn</p>
+      </div>
+      <form id="reg-form">
+        <label>Họ và tên<input type="text" id="name" required placeholder="Nguyễn Văn A"></label>
+        <label>Email công ty<input type="email" required placeholder="ten@congty.com"></label>
+        <label>Phòng ban
+          <select>
+            <option>Kinh doanh</option><option>Kỹ thuật</option><option>Nhân sự</option><option>Kế toán</option>
+          </select>
+        </label>
+        <label>Trình độ hiện tại
+          <select>
+            <option>Cơ bản</option><option>Trung cấp</option><option>Nâng cao</option><option>Chưa biết – muốn kiểm tra</option>
+          </select>
+        </label>
+        <button type="submit" class="btn btn-primary">Gửi đăng ký</button>
+        <div class="msg" id="msg"></div>
+      </form>
+    </div>
+  </section>
+
+  <footer>© 2026 EnglishHub – Bản demo</footer>
+
+  <!-- PHẦN 4: JavaScript – làm trang có tương tác -->
+  <script>
+    // Dữ liệu mẫu (sau này sẽ lấy từ cơ sở dữ liệu)
+    const classes = [
+      { name: "English for Beginners", level: "basic", schedule: "T2, T4 – 18:00", teacher: "Ms. Lan", size: "15/20" },
+      { name: "Business Email Writing", level: "mid", schedule: "T3, T5 – 12:00", teacher: "Mr. John", size: "12/15" },
+      { name: "Presentation Skills", level: "adv", schedule: "T6 – 17:30", teacher: "Ms. Emily", size: "8/12" },
+      { name: "Daily Conversation", level: "basic", schedule: "T7 – 09:00", teacher: "Mr. Hùng", size: "18/20" },
+      { name: "Meeting & Negotiation", level: "mid", schedule: "T2, T6 – 12:00", teacher: "Mr. John", size: "10/15" }
+    ];
+    const levelName = { basic: "Cơ bản", mid: "Trung cấp", adv: "Nâng cao" };
+
+    function renderClasses(filter) {
+      const rows = classes
+        .filter(c => filter === "all" || c.level === filter)
+        .map(c => `<tr>
+          <td><b>${c.name}</b></td>
+          <td><span class="badge lv-${c.level}">${levelName[c.level]}</span></td>
+          <td>${c.schedule}</td><td>${c.teacher}</td><td>${c.size}</td>
+        </tr>`).join("");
+      document.getElementById("class-list").innerHTML = rows;
+    }
+    document.querySelectorAll(".filter").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".filter").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        renderClasses(btn.dataset.level);
+      });
+    });
+    renderClasses("all");
+
+    // Flashcard từ vựng
+    const words = [
+      { w: "Deadline", ipa: "/ˈded.laɪn/", m: "Hạn chót", ex: "The deadline for this report is Friday." },
+      { w: "Colleague", ipa: "/ˈkɒl.iːɡ/", m: "Đồng nghiệp", ex: "My colleague helped me with the project." },
+      { w: "Schedule", ipa: "/ˈʃedʒ.uːl/", m: "Lịch trình", ex: "Let's schedule a meeting for Monday." },
+      { w: "Feedback", ipa: "/ˈfiːd.bæk/", m: "Phản hồi, góp ý", ex: "Thank you for your feedback." }
+    ];
+    let idx = 0;
+    const card = document.getElementById("flashcard");
+    function showWord() {
+      const x = words[idx];
+      document.getElementById("word").textContent = x.w;
+      document.getElementById("ipa").textContent = x.ipa;
+      document.getElementById("meaning").textContent = x.m;
+      document.getElementById("example").textContent = `"${x.ex}"`;
+    }
+    card.addEventListener("click", () => card.classList.toggle("flipped"));
+    document.getElementById("next-word").addEventListener("click", () => {
+      card.classList.remove("flipped");
+      idx = (idx + 1) % words.length;
+      setTimeout(showWord, 200);
+    });
+    showWord();
+
+    // Form đăng ký
+    document.getElementById("reg-form").addEventListener("submit", e => {
+      e.preventDefault();
+      const msg = document.getElementById("msg");
+      msg.textContent = `Cảm ơn ${document.getElementById("name").value}! Đăng ký của bạn đã được ghi nhận (demo).`;
+      msg.style.display = "block";
+      e.target.reset();
+    });
+  </script>
+</body>
+</html>
