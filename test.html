@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bài kiểm tra – English Evolution</title>
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+  <header id="topbar"></header>
+
+  <main class="container stack">
+    <div class="test-head row space">
+      <div>
+        <a href="dashboard.html">← Về trang của tôi</a>
+        <h1 id="test-title"></h1>
+      </div>
+      <div class="timer hidden" id="timer">00:00</div>
+    </div>
+
+    <!-- Màn hình giới thiệu -->
+    <div class="card stack" id="intro">
+      <p id="intro-text"></p>
+      <p class="muted" id="intro-time"></p>
+      <div><button class="btn" id="start-btn">Bắt đầu làm bài</button></div>
+    </div>
+
+    <!-- Nội dung bài làm -->
+    <div class="stack hidden" id="test-body"></div>
+
+    <div class="row hidden" id="submit-row">
+      <button class="btn" id="submit-btn">Nộp bài</button>
+      <span class="muted">Hết giờ, bài sẽ được nộp tự động.</span>
+    </div>
+
+    <!-- Kết quả -->
+    <div class="stack hidden" id="result"></div>
+  </main>
+
+  <script src="assets/app.js"></script>
+  <script src="assets/tests.js"></script>
+  <script>
+    const user = EE.requireRole(["student"]);
+    EE.renderTopbar(user);
+
+    const skill = new URLSearchParams(location.search).get("skill");
+    const test = TESTS[skill];
+    if (!test) location.replace("dashboard.html");
+
+    const $ = id => document.getElementById(id);
+    const esc = EE.esc;
+    const body = $("test-body");
+    let timerId = null, submitted = false;
+
+    $("test-title").textContent = `${EE.SKILLS[skill].icon} ${test.title}`;
+    document.title = `${test.title} – English Evolution`;
+    $("intro-text").textContent = test.instructions;
+    $("intro-time").textContent = `Thời gian làm bài: ${test.minutes} phút.`;
+
+    /* ---------- Đồng hồ đếm ngược ---------- */
+    function startTimer(minutes) {
+      let left = minutes * 60;
+      const el = $("timer");
+      el.classList.remove("hidden");
+      const tick = () => {
+        el.textContent = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
+        el.classList.toggle("low", left <= 60);
+        if (left <= 0) { clearInterval(timerId); submit(true); }
+        left--;
+      };
+      tick();
+      timerId = setInterval(tick, 1000);
+    }
+
+    /* ---------- Câu hỏi trắc nghiệm (Nghe, Đọc) ---------- */
+    function mcqHtml(questions) {
+      return questions.map((q, i) => `
+        <div class="question">
+          <p>${i + 1}. ${esc(q.q)}</p>
+          ${q.options.map((o, j) => `
+            <label class="option" id="opt-${i}-${j}">
+              <input type="radio" name="q${i}" value="${j}"> ${"ABCD"[j]}. ${esc(o)}
+            </label>`).join("")}
+        </div>`).join("");
+    }
+    function mcqAnswers(questions) {
+      return questions.map((_, i) => {
+        const c = document.querySelector(`input[name="q${i}"]:checked`);
+        return c ? Number(c.value) : null;
+      });
+    }
+    function showMcqReview(questions, answers) {
+      document.querySelectorAll("#test-body input").forEach(i => (i.disabled = true));
+      questions.forEach((q, i) => {
+        $(`opt-${i}-${q.answer}`).classList.add("correct");
+        if (answers[i] != null && answers[i] !== q.answer) $(`opt-${i}-${answers[i]}`).classList.add("wrong");
+      });
+    }
+
+    /* ---------- NGHE: đọc hội thoại bằng giọng máy ---------- */
+    let plays = 0;
+    function playDialogue() {
+      if (!("speechSynthesis" in window)) { alert("Trình duyệt không hỗ trợ phát âm thanh. Hãy dùng Chrome hoặc Edge."); return; }
+      if (plays >= test.maxPlays) return;
+      plays++;
+      const btn = $("play-btn");
+      btn.disabled = true;
+      $("play-info").textContent = `Đang phát... (lần ${plays}/${test.maxPlays})`;
+      const voices = speechSynthesis.getVoices().filter(v => v.lang.startsWith("en"));
+      const people = [...new Set(test.script.map(l => l.who))];
+      speechSynthesis.cancel();
+      test.script.forEach((line, idx) => {
+        const u = new SpeechSynthesisUtterance(line.text);
+        u.lang = "en-US";
+        u.rate = 0.92;
+        const pi = people.indexOf(line.who);
+        if (voices.length) u.voice = voices[(pi * 3) % voices.length]; // mỗi người 1 giọng (nếu có)
+        u.pitch = pi === 0 ? 1.15 : 0.9;
+        if (idx === test.script.length - 1) u.onend = () => {
+          $("play-info").textContent = plays < test.maxPlays ? `Đã nghe ${plays}/${test.maxPlays} lần.` : "Bạn đã hết lượt nghe.";
+          btn.disabled = plays >= test.maxPlays;
+        };
+        speechSynthesis.speak(u);
+      });
+    }
+
+    /* ---------- NÓI: ghi âm + nhận dạng giọng nói ---------- */
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const recordings = []; // { audio, transcript, auto }
+    let active = null;
+
+    const words = s => s.toLowerCase().replace(/[^a-z0-9'\s]/g, " ").split(/\s+/).filter(Boolean);
+    function matchPercent(target, said) {
+      const pool = words(said);
+      const t = words(target);
+      let hit = 0;
+      t.forEach(w => { const k = pool.indexOf(w); if (k >= 0) { hit++; pool.splice(k, 1); } });
+      return Math.round((hit / t.length) * 100);
+    }
+
+    async function startRecording(i) {
+      if (active) return;
+      if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { alert("Trình duyệt không hỗ trợ ghi âm. Hãy dùng Chrome hoặc Edge bản mới."); return; }
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+      catch { alert("Không truy cập được micro. Hãy cho phép trình duyệt dùng micro rồi thử lại."); return; }
+
+      const part = test.parts[i];
+      const mr = new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
+      const chunks = [];
+      let transcript = "";
+      let recog = null;
+      mr.ondataavailable = e => e.data.size && chunks.push(e.data);
+      mr.onstop = () => {
+        stream.getTracks().forEach(t => t.stop());
+        const blob = new Blob(chunks, { type: mr.mimeType || "audio/webm" });
+        const reader = new FileReader();
+        reader.onload = () => {
+          // Đợi nhận dạng giọng nói trả kết quả cuối cùng
+          setTimeout(() => {
+            // Không nhận dạng được thì không tự chấm (tránh báo 0% sai), giáo viên sẽ nghe lại
+            const auto = part.type === "read" && SR && transcript.trim() ? matchPercent(part.prompt, transcript) : null;
+            recordings[i] = { audio: reader.result, transcript: transcript.trim(), auto };
+            renderRecState(i);
+          }, 600);
+        };
+        reader.readAsDataURL(blob);
+      };
+
+      if (SR) {
+        recog = new SR();
+        recog.lang = "en-US";
+        recog.continuous = true;
+        recog.interimResults = false;
+        recog.onresult = e => {
+          for (let k = e.resultIndex; k < e.results.length; k++) if (e.results[k].isFinal) transcript += " " + e.results[k][0].transcript;
+        };
+        recog.onerror = () => {};
+        try { recog.start(); } catch {}
+      }
+
+      mr.start();
+      let left = part.maxSec;
+      const stop = () => {
+        if (!active || active.i !== i) return;
+        clearInterval(active.tid);
+        active = null;
+        if (recog) try { recog.stop(); } catch {}
+        mr.stop();
+        $(`rec-status-${i}`).textContent = "Đang xử lý...";
+      };
+      active = { i, stop, tid: setInterval(() => {
+        left--;
+        $(`rec-status-${i}`).innerHTML = `<span class="rec-dot"></span> Đang ghi âm... còn ${left}s`;
+        if (left <= 0) stop();
+      }, 1000) };
+      $(`rec-btn-${i}`).textContent = "⏹ Dừng ghi âm";
+      $(`rec-btn-${i}`).onclick = stop;
+      $(`rec-status-${i}`).innerHTML = `<span class="rec-dot"></span> Đang ghi âm... còn ${left}s`;
+      document.querySelectorAll(".rec-btn").forEach(b => { if (b.id !== `rec-btn-${i}`) b.disabled = true; });
+    }
+
+    function renderRecState(i) {
+      const r = recordings[i];
+      const part = test.parts[i];
+      document.querySelectorAll(".rec-btn").forEach(b => (b.disabled = false));
+      $(`rec-btn-${i}`).textContent = r ? "🎙 Ghi âm lại" : "🎙 Bắt đầu ghi âm";
+      $(`rec-btn-${i}`).onclick = () => startRecording(i);
+      if (!r) { $(`rec-status-${i}`).textContent = ""; return; }
+      let html = `<audio controls src="${r.audio}"></audio>`;
+      if (SR) html += `<div class="muted">Hệ thống nghe được: <i>${esc(r.transcript) || "(không nhận dạng được)"}</i></div>`;
+      if (part.type === "read" && r.auto != null) {
+        const cls = r.auto >= 80 ? "ok" : r.auto >= 50 ? "warn" : "bad";
+        html += `<div>Độ chính xác khi đọc: <span class="badge ${cls}">${r.auto}%</span></div>`;
+      }
+      $(`rec-status-${i}`).innerHTML = html;
+    }
+
+    /* ---------- Hiển thị bài làm theo kỹ năng ---------- */
+    function renderTest() {
+      if (skill === "listening") {
+        body.innerHTML = `
+          <div class="card stack">
+            <div class="row">
+              <button class="btn" id="play-btn">▶ Nghe hội thoại</button>
+              <span class="muted" id="play-info">Bạn được nghe tối đa ${test.maxPlays} lần.</span>
+            </div>
+          </div>
+          <div class="card">${mcqHtml(test.questions)}</div>`;
+        speechSynthesis?.getVoices(); // tải sẵn danh sách giọng đọc
+        $("play-btn").onclick = playDialogue;
+      }
+
+      if (skill === "reading") {
+        body.innerHTML = `
+          <div class="card"><div class="passage">${esc(test.passage)}</div></div>
+          <div class="card">${mcqHtml(test.questions)}</div>`;
+      }
+
+      if (skill === "writing") {
+        body.innerHTML = `
+          <div class="card stack">
+            <div class="passage">${esc(test.prompt)}</div>
+            <label>Bài viết của bạn
+              <textarea id="essay" placeholder="Dear Mr. David, ..." spellcheck="false"></textarea>
+            </label>
+            <div class="muted">Số từ: <b id="wc">0</b> (yêu cầu ${test.minWords}–${test.maxWords} từ)</div>
+          </div>`;
+        $("essay").oninput = () => {
+          const n = words($("essay").value).length;
+          $("wc").textContent = n;
+          $("wc").style.color = n < test.minWords || n > test.maxWords ? "var(--bad)" : "var(--ok)";
+        };
+      }
+
+      if (skill === "speaking") {
+        if (!SR) body.insertAdjacentHTML("beforeend", `<div class="alert info">Trình duyệt này không hỗ trợ nhận dạng giọng nói, nên Phần 1 sẽ không tự chấm. Bạn vẫn ghi âm được, giáo viên sẽ nghe và chấm. Nên dùng Chrome hoặc Edge.</div>`);
+        body.insertAdjacentHTML("beforeend", test.parts.map((p, i) => `
+          <div class="card stack">
+            <div class="row space"><b>${esc(p.title)}</b><span class="muted">Tối đa ${p.maxSec} giây</span></div>
+            ${p.type === "read" ? `<div class="target-text">${esc(p.prompt)}</div>` : `<p><b>Câu hỏi:</b> ${esc(p.prompt)}</p>`}
+            <div><button class="btn btn-outline rec-btn" id="rec-btn-${i}">🎙 Bắt đầu ghi âm</button></div>
+            <div id="rec-status-${i}"></div>
+          </div>`).join(""));
+        test.parts.forEach((_, i) => ($(`rec-btn-${i}`).onclick = () => startRecording(i)));
+      }
+    }
+
+    /* ---------- Nộp bài ---------- */
+    function submit(auto = false) {
+      if (submitted) return;
+      let record = { userId: user.id, userName: user.name, skill };
+
+      if (skill === "listening" || skill === "reading") {
+        const answers = mcqAnswers(test.questions);
+        if (!auto && answers.includes(null) && !confirm("Bạn chưa trả lời hết các câu. Vẫn nộp bài?")) return;
+        const correct = answers.filter((a, i) => a === test.questions[i].answer).length;
+        record = { ...record, status: "graded", score10: (correct / test.questions.length) * 10, detail: { answers, correct, total: test.questions.length } };
+      }
+
+      if (skill === "writing") {
+        const text = $("essay").value.trim();
+        const n = words(text).length;
+        if (!auto && !text) { alert("Bạn chưa viết bài."); return; }
+        if (!auto && n < test.minWords && !confirm(`Bài viết mới có ${n} từ, ít hơn yêu cầu (${test.minWords} từ). Vẫn nộp bài?`)) return;
+        record = { ...record, status: "pending", score10: null, detail: { text, words: n } };
+      }
+
+      if (skill === "speaking") {
+        if (active) active.stop();
+        const done = test.parts.filter((_, i) => recordings[i]).length;
+        if (!auto && done < test.parts.length && !confirm(`Bạn mới ghi âm ${done}/${test.parts.length} phần. Vẫn nộp bài?`)) return;
+        const autos = recordings.filter(r => r && r.auto != null).map(r => r.auto);
+        record = { ...record, status: "pending", score10: null, detail: {
+          parts: test.parts.map((p, i) => ({ ...(recordings[i] || {}), prompt: p.prompt, type: p.type })),
+          readAccuracy: autos.length ? Math.round(autos.reduce((a, b) => a + b, 0) / autos.length) : null
+        } };
+      }
+
+      const saved = EE.addResult(record);
+      if (!saved) return;
+      submitted = true;
+      clearInterval(timerId);
+      if ("speechSynthesis" in window) speechSynthesis.cancel();
+      $("submit-row").classList.add("hidden");
+      $("timer").classList.add("hidden");
+      showResult(saved);
+    }
+
+    function showResult(r) {
+      const res = $("result");
+      res.classList.remove("hidden");
+      let html = "";
+      if (r.status === "graded") {
+        html = `<div class="card stack">
+          <h2>🎉 Kết quả: ${r.detail.correct}/${r.detail.total} câu đúng – ${EE.fmtScore(r.score10)}/10 điểm</h2>
+          <p class="muted">Đáp án đúng được tô xanh, câu sai tô đỏ ở bên trên.</p>
+          <div class="row"><a class="btn" href="dashboard.html">Về trang của tôi</a></div>
+        </div>`;
+        showMcqReview(test.questions, r.detail.answers);
+        if (skill === "listening") {
+          body.insertAdjacentHTML("beforeend", `<div class="card"><h2>Lời thoại</h2><div class="passage">${test.script.map(l => `<b>${esc(l.who)}:</b> ${esc(l.text)}`).join("\n")}</div></div>`);
+        }
+        if ($("play-btn")) $("play-btn").disabled = true;
+      } else {
+        body.classList.add("hidden");
+        html = `<div class="card stack">
+          <h2>✅ Đã nộp bài thành công</h2>
+          <p>Bài ${EE.SKILLS[skill].label.toLowerCase()} của bạn đang <b>chờ giáo viên chấm</b>. Bạn sẽ thấy điểm và nhận xét ở trang của mình khi giáo viên chấm xong.</p>
+          ${r.detail.readAccuracy != null ? `<p>Độ chính xác phần đọc to (tự động): <b>${r.detail.readAccuracy}%</b></p>` : ""}
+          <div class="row"><a class="btn" href="dashboard.html">Về trang của tôi</a></div>
+        </div>`;
+      }
+      res.innerHTML = html;
+      res.scrollIntoView({ behavior: "smooth" });
+    }
+
+    $("start-btn").onclick = () => {
+      $("intro").classList.add("hidden");
+      body.classList.remove("hidden");
+      $("submit-row").classList.remove("hidden");
+      renderTest();
+      startTimer(test.minutes);
+    };
+    $("submit-btn").onclick = () => submit(false);
+    window.addEventListener("beforeunload", e => {
+      if (!submitted && $("intro").classList.contains("hidden")) { e.preventDefault(); e.returnValue = ""; }
+    });
+  </script>
+</body>
+</html>

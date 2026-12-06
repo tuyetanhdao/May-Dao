@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Trang của tôi – English Evolution</title>
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+  <header id="topbar"></header>
+  <main class="container stack" id="app"></main>
+  <div id="modal-root"></div>
+
+  <script src="assets/app.js"></script>
+  <script src="assets/tests.js"></script>
+  <script>
+    const user = EE.requireRole(["student", "teacher", "admin"]);
+    EE.renderTopbar(user);
+    const app = document.getElementById("app");
+    const esc = EE.esc;
+    const SKILL_KEYS = Object.keys(EE.SKILLS);
+
+    // Điểm trung bình 4 kỹ năng (chỉ tính khi cả 4 kỹ năng đã có điểm)
+    function overall(userId) {
+      const scores = SKILL_KEYS.map(k => EE.latest(userId, k)).map(r => (r && r.status === "graded" ? r.score10 : null));
+      if (scores.includes(null)) return { avg: null, scores };
+      return { avg: scores.reduce((a, b) => a + b, 0) / 4, scores };
+    }
+
+    /* =====================================================
+       HỌC VIÊN: làm bài, xem điểm và nhận xét
+       ===================================================== */
+    function renderStudent() {
+      const { avg } = overall(user.id);
+      const mine = EE.results().filter(r => r.userId === user.id).sort((a, b) => b.date.localeCompare(a.date));
+      app.innerHTML = `
+        <div>
+          <h1>Xin chào, ${esc(user.name)} 👋</h1>
+          <p class="muted">${user.group ? `Lớp: <b>${esc(user.group)}</b> · ` : ""}Hoàn thành bài kiểm tra 4 kỹ năng để biết trình độ của bạn.</p>
+        </div>
+
+        <div class="grid">
+          ${SKILL_KEYS.map(k => {
+            const s = EE.SKILLS[k], r = EE.latest(user.id, k);
+            return `<div class="card skill-card">
+              <div class="row space"><span class="icon">${s.icon}</span>${EE.statusBadge(r)}</div>
+              <h2>${s.label} <span class="muted">· ${s.en}</span></h2>
+              <div class="score">${r && r.status === "graded" ? `${EE.fmtScore(r.score10)}<span class="muted">/10</span>` : "–"}</div>
+              <a class="btn ${r ? "btn-outline" : ""}" href="test.html?skill=${k}">${r ? "Làm lại" : "Làm bài"}</a>
+            </div>`;
+          }).join("")}
+        </div>
+
+        <div class="card row space">
+          <div>
+            <h2>Trình độ ước tính</h2>
+            <p class="muted">${avg == null ? "Cần có điểm đủ 4 kỹ năng (bài Viết và Nói cần giáo viên chấm)." : `Điểm trung bình 4 kỹ năng: <b>${EE.fmtScore(avg)}/10</b>`}</p>
+          </div>
+          <div class="score" style="font-size:2.4rem;font-weight:800;color:var(--primary)">${EE.level(avg)}</div>
+        </div>
+
+        <div class="card">
+          <h2>Lịch sử bài làm</h2>
+          ${mine.length ? `<div class="table-wrap"><table>
+            <thead><tr><th>Ngày</th><th>Kỹ năng</th><th>Điểm</th><th>Trạng thái</th><th>Nhận xét của giáo viên</th></tr></thead>
+            <tbody>${mine.map(r => `<tr>
+              <td>${EE.fmtDate(r.date)}</td>
+              <td>${EE.SKILLS[r.skill].icon} ${EE.SKILLS[r.skill].label}</td>
+              <td><b>${EE.fmtScore(r.score10)}</b></td>
+              <td>${EE.statusBadge(r)}</td>
+              <td>${esc(r.feedback) || '<span class="muted">–</span>'}</td>
+            </tr>`).join("")}</tbody></table></div>` : '<p class="muted">Bạn chưa làm bài nào.</p>'}
+        </div>`;
+    }
+
+    /* =====================================================
+       GIÁO VIÊN & QUẢN TRỊ: chấm bài, theo dõi học viên
+       Quản trị viên có thêm tab Quản lý người dùng
+       ===================================================== */
+    let tab = "submissions", filter = "pending";
+
+    function renderStaff() {
+      const all = EE.results();
+      const students = EE.users().filter(u => u.role === "student");
+      const pending = all.filter(r => r.status === "pending").length;
+      const tabs = [["submissions", "📝 Bài làm"], ["students", "🎓 Tiến độ học viên"]];
+      if (user.role === "admin") tabs.push(["users", "👥 Quản lý người dùng"]);
+
+      app.innerHTML = `
+        <div>
+          <h1>Xin chào, ${esc(user.name)} 👋</h1>
+          <p class="muted">${user.role === "admin" ? "Quản lý người dùng, theo dõi và chấm bài kiểm tra." : "Chấm bài và theo dõi tiến độ học viên."}</p>
+        </div>
+        <div class="grid">
+          <div class="card stat-card"><b>${students.length}</b>Học viên</div>
+          <div class="card stat-card"><b>${all.length}</b>Bài đã nộp</div>
+          <div class="card stat-card"><b style="color:var(--warn)">${pending}</b>Bài chờ chấm</div>
+        </div>
+        <div>
+          <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${tab === k ? "active" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>
+          <div id="tab-body"></div>
+        </div>`;
+      app.querySelectorAll("[data-tab]").forEach(b => (b.onclick = () => { tab = b.dataset.tab; renderStaff(); }));
+      ({ submissions: renderSubmissions, students: renderProgress, users: renderUsers })[tab]();
+    }
+
+    function renderSubmissions() {
+      const filters = [["pending", "Chờ chấm"], ["all", "Tất cả"], ...SKILL_KEYS.map(k => [k, EE.SKILLS[k].label])];
+      const list = EE.results()
+        .filter(r => filter === "all" || (filter === "pending" ? r.status === "pending" : r.skill === filter))
+        .sort((a, b) => b.date.localeCompare(a.date));
+      document.getElementById("tab-body").innerHTML = `
+        <div class="card stack">
+          <div class="tabs" style="margin:0">${filters.map(([k, l]) => `<button class="tab ${filter === k ? "active" : ""}" data-filter="${k}">${l}</button>`).join("")}</div>
+          ${list.length ? `<div class="table-wrap"><table>
+            <thead><tr><th>Ngày nộp</th><th>Học viên</th><th>Kỹ năng</th><th>Điểm</th><th>Trạng thái</th><th></th></tr></thead>
+            <tbody>${list.map(r => `<tr>
+              <td>${EE.fmtDate(r.date)}</td>
+              <td>${esc(EE.findUser(r.userId)?.name || r.userName)}</td>
+              <td>${EE.SKILLS[r.skill].icon} ${EE.SKILLS[r.skill].label}</td>
+              <td><b>${EE.fmtScore(r.score10)}</b></td>
+              <td>${EE.statusBadge(r)}</td>
+              <td><button class="btn btn-sm ${r.status === "pending" ? "" : "btn-outline"}" data-open="${r.id}">${r.status === "pending" ? "Chấm bài" : "Xem"}</button></td>
+            </tr>`).join("")}</tbody></table></div>` : '<p class="muted">Không có bài nào.</p>'}
+        </div>`;
+      document.querySelectorAll("[data-filter]").forEach(b => (b.onclick = () => { filter = b.dataset.filter; renderSubmissions(); }));
+      document.querySelectorAll("[data-open]").forEach(b => (b.onclick = () => openResult(b.dataset.open)));
+    }
+
+    function renderProgress() {
+      const students = EE.users().filter(u => u.role === "student");
+      document.getElementById("tab-body").innerHTML = `
+        <div class="card table-wrap"><table>
+          <thead><tr><th>Học viên</th><th>Lớp</th>${SKILL_KEYS.map(k => `<th>${EE.SKILLS[k].icon} ${EE.SKILLS[k].label}</th>`).join("")}<th>Trung bình</th><th>Trình độ</th></tr></thead>
+          <tbody>${students.map(s => {
+            const { avg } = overall(s.id);
+            return `<tr>
+              <td><b>${esc(s.name)}</b></td>
+              <td>${esc(s.group) || "–"}</td>
+              ${SKILL_KEYS.map(k => {
+                const r = EE.latest(s.id, k);
+                return `<td>${!r ? '<span class="muted">–</span>' : r.status === "pending" ? '<span class="badge warn">Chờ chấm</span>' : `<b>${EE.fmtScore(r.score10)}</b>`}</td>`;
+              }).join("")}
+              <td><b>${EE.fmtScore(avg)}</b></td>
+              <td><span class="badge">${EE.level(avg)}</span></td>
+            </tr>`;
+          }).join("") || '<tr><td colspan="8" class="muted">Chưa có học viên.</td></tr>'}</tbody>
+        </table></div>`;
+    }
+
+    function renderUsers() {
+      const roleOptions = sel => Object.entries(EE.ROLES).map(([k, v]) => `<option value="${k}" ${sel === k ? "selected" : ""}>${v.label}</option>`).join("");
+      document.getElementById("tab-body").innerHTML = `
+        <div class="stack">
+          <form class="card stack" id="add-user">
+            <h2>Thêm người dùng</h2>
+            <div class="alert hidden" id="add-msg"></div>
+            <div class="form-grid">
+              <label>Họ tên<input name="name" placeholder="Nguyễn Văn C"></label>
+              <label>Tên đăng nhập<input name="username" placeholder="nguyenvanc"></label>
+              <label>Mật khẩu<input name="password" placeholder="Mật khẩu"></label>
+              <label>Vai trò<select name="role">${roleOptions("student")}</select></label>
+              <label>Lớp<input name="group" placeholder="Business English"></label>
+              <button class="btn" type="submit">+ Thêm</button>
+            </div>
+          </form>
+          <div class="card table-wrap"><table>
+            <thead><tr><th>Họ tên</th><th>Tên đăng nhập</th><th>Vai trò</th><th>Lớp</th><th></th></tr></thead>
+            <tbody>${EE.users().map(u => `<tr>
+              <td><b>${esc(u.name)}</b></td>
+              <td>${esc(u.username)}</td>
+              <td>${u.id === user.id ? EE.roleBadge(u.role) : `<select data-role="${u.id}" style="margin:0;max-width:170px">${roleOptions(u.role)}</select>`}</td>
+              <td><input data-group="${u.id}" value="${esc(u.group)}" style="margin:0;max-width:200px" placeholder="–"></td>
+              <td>${u.id === user.id ? '<span class="muted">(bạn)</span>' : `<button class="btn btn-danger btn-sm" data-del="${u.id}">Xóa</button>`}</td>
+            </tr>`).join("")}</tbody>
+          </table></div>
+          <div class="card row space">
+            <div><b>Đặt lại dữ liệu demo</b><p class="muted">Xóa toàn bộ người dùng đã thêm và bài làm, quay về tài khoản mẫu.</p></div>
+            <button class="btn btn-outline" id="reset-demo">Đặt lại</button>
+          </div>
+        </div>`;
+
+      document.getElementById("add-user").onsubmit = e => {
+        e.preventDefault();
+        const f = Object.fromEntries(new FormData(e.target));
+        const err = EE.addUser(f);
+        const msg = document.getElementById("add-msg");
+        if (err) { msg.className = "alert"; msg.textContent = err; return; }
+        renderStaff();
+      };
+      document.querySelectorAll("[data-role]").forEach(s => (s.onchange = () => { EE.updateUser(s.dataset.role, { role: s.value }); renderStaff(); }));
+      document.querySelectorAll("[data-group]").forEach(i => (i.onchange = () => EE.updateUser(i.dataset.group, { group: i.value.trim() })));
+      document.querySelectorAll("[data-del]").forEach(b => (b.onclick = () => {
+        const u = EE.findUser(b.dataset.del);
+        if (confirm(`Xóa người dùng "${u.name}" và toàn bộ bài làm của họ?`)) { EE.deleteUser(u.id); renderStaff(); }
+      }));
+      document.getElementById("reset-demo").onclick = () => { if (confirm("Đặt lại toàn bộ dữ liệu demo?")) EE.resetDemo(); };
+    }
+
+    /* ---------- Hộp thoại xem / chấm bài ---------- */
+    function openResult(id) {
+      const r = EE.results().find(x => x.id === id);
+      if (!r) return;
+      const test = TESTS[r.skill];
+      const canGrade = r.skill === "writing" || r.skill === "speaking";
+      let detail = "";
+
+      if (r.skill === "listening" || r.skill === "reading") {
+        detail = `<p><b>${r.detail.correct}/${r.detail.total}</b> câu đúng (chấm tự động)</p>
+          <div class="table-wrap"><table><thead><tr><th>Câu</th><th>Học viên chọn</th><th>Đáp án đúng</th></tr></thead><tbody>
+          ${test.questions.map((q, i) => {
+            const a = r.detail.answers[i], ok = a === q.answer;
+            return `<tr><td>${i + 1}. ${esc(q.q)}</td>
+              <td><span class="badge ${ok ? "ok" : "bad"}">${a == null ? "Bỏ trống" : esc(q.options[a])}</span></td>
+              <td>${esc(q.options[q.answer])}</td></tr>`;
+          }).join("")}</tbody></table></div>`;
+      }
+      if (r.skill === "writing") {
+        detail = `<details><summary class="muted">Xem đề bài</summary><div class="answer-box">${esc(test.prompt)}</div></details>
+          <div class="muted">Số từ: <b>${r.detail.words}</b> (yêu cầu ${test.minWords}–${test.maxWords})</div>
+          <div class="answer-box">${esc(r.detail.text)}</div>`;
+      }
+      if (r.skill === "speaking") {
+        detail = (r.detail.readAccuracy != null ? `<div class="alert info">Độ chính xác phần đọc to (tự động): <b>${r.detail.readAccuracy}%</b></div>` : "") +
+          r.detail.parts.map((p, i) => `<div class="answer-box" style="white-space:normal">
+            <b>${i + 1}. ${p.type === "read" ? "Đọc to" : "Trả lời"}:</b> ${esc(p.prompt)}
+            ${p.audio ? `<audio controls src="${p.audio}"></audio>` : '<div class="muted">(Không có bản ghi âm)</div>'}
+            ${p.transcript ? `<div class="muted">Hệ thống nghe được: <i>${esc(p.transcript)}</i></div>` : ""}
+            ${p.auto != null ? `<div>Độ chính xác: <b>${p.auto}%</b></div>` : ""}
+          </div>`).join("");
+      }
+
+      const root = document.getElementById("modal-root");
+      root.innerHTML = `
+        <div class="modal-bg" id="modal-bg">
+          <div class="modal">
+            <div class="row space">
+              <h2 style="margin:0">${EE.SKILLS[r.skill].icon} ${EE.SKILLS[r.skill].label} – ${esc(EE.findUser(r.userId)?.name || r.userName)}</h2>
+              <button class="btn btn-outline btn-sm" id="close-modal">✕</button>
+            </div>
+            <div class="muted">Nộp lúc ${EE.fmtDate(r.date)} · ${EE.statusBadge(r)}${r.gradedBy ? ` · Chấm bởi ${esc(r.gradedBy)}` : ""}</div>
+            ${detail}
+            <form class="stack" id="grade-form">
+              ${canGrade ? `<label>Điểm (0–10)<input type="number" name="score" min="0" max="10" step="0.5" required value="${r.score10 ?? ""}"></label>` : ""}
+              <label>Nhận xét cho học viên<textarea name="feedback" style="min-height:100px" placeholder="Ví dụ: Bố cục email rõ ràng, cần chú ý thì của động từ...">${esc(r.feedback)}</textarea></label>
+              <div class="row space">
+                <button class="btn" type="submit">${canGrade ? "Lưu điểm" : "Lưu nhận xét"}</button>
+                <button class="btn btn-danger btn-sm" type="button" id="del-result">Xóa bài làm</button>
+              </div>
+            </form>
+          </div>
+        </div>`;
+      const close = () => (root.innerHTML = "");
+      document.getElementById("close-modal").onclick = close;
+      document.getElementById("modal-bg").onclick = e => { if (e.target.id === "modal-bg") close(); };
+      document.getElementById("del-result").onclick = () => {
+        if (confirm("Xóa bài làm này?")) { EE.deleteResult(r.id); close(); renderStaff(); }
+      };
+      document.getElementById("grade-form").onsubmit = e => {
+        e.preventDefault();
+        const f = Object.fromEntries(new FormData(e.target));
+        const patch = { feedback: f.feedback.trim() };
+        if (canGrade) {
+          const s = Math.min(10, Math.max(0, Number(f.score)));
+          Object.assign(patch, { score10: s, status: "graded", gradedBy: user.name });
+        }
+        EE.updateResult(r.id, patch);
+        close();
+        renderStaff();
+      };
+    }
+
+    if (user.role === "student") renderStudent(); else renderStaff();
+  </script>
+</body>
+</html>

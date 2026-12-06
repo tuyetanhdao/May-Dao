@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Đăng nhập – English Evolution</title>
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+  <div class="login-page">
+    <form class="card login-box" id="login-form">
+      <div>
+        <a href="index.html" class="logo">English <span>Evolution</span></a>
+        <p class="muted">Đăng nhập để làm bài kiểm tra và xem kết quả</p>
+      </div>
+      <div class="alert hidden" id="error"></div>
+      <label>Tên đăng nhập<input id="username" autocomplete="username" required></label>
+      <label>Mật khẩu<input id="password" type="password" autocomplete="current-password" required></label>
+      <button class="btn" type="submit">Đăng nhập</button>
+
+      <div class="demo-accounts">
+        <p class="muted">Tài khoản dùng thử (bấm để điền sẵn):</p>
+        <button type="button" data-u="hocvien" data-p="hv123">🎓 <b>Học viên</b>: hocvien / hv123</button>
+        <button type="button" data-u="giaovien" data-p="gv123">👩‍🏫 <b>Giáo viên</b>: giaovien / gv123</button>
+        <button type="button" data-u="admin" data-p="admin123">🛠️ <b>Quản trị viên</b>: admin / admin123</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="assets/app.js"></script>
+  <script>
+    EE.users(); // tạo tài khoản mẫu lần đầu
+    if (EE.current()) location.replace("dashboard.html");
+
+    document.querySelectorAll("[data-u]").forEach(b => b.onclick = () => {
+      document.getElementById("username").value = b.dataset.u;
+      document.getElementById("password").value = b.dataset.p;
+    });
+
+    document.getElementById("login-form").onsubmit = e => {
+      e.preventDefault();
+      const u = EE.login(document.getElementById("username").value, document.getElementById("password").value);
+      if (!u) {
+        const err = document.getElementById("error");
+        err.textContent = "Sai tên đăng nhập hoặc mật khẩu.";
+        err.classList.remove("hidden");
+        return;
+      }
+      location.href = "dashboard.html";
+    };
+  </script>
+</body>
+</html>
